@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.mp4
+frames_sample/
+frame_*.png
+.venv/
+venv/

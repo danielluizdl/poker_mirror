@@ -1,0 +1,108 @@
+PokerStars Hand #56: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:13:30 ET
+Table 'TABLE_BR' 9-max Seat #? is the button
+Seat 1: Celofane ($32.40 in chips)
+Seat 2: 求求你让... ($21.60 in chips)
+Seat 3: reidepaus ($28.00 in chips)
+Seat 4: 窝么上山 ($13.60 in chips)
+Seat 5: richardswndo ($7.37 in chips)
+Seat 6: 推你老尾... ($5.80 in chips)
+Seat 7: 13 ($49.50 in chips)
+Seat 8: dLzinN ($27.50 in chips)
+Celofane: posts straddle $0.20
+*** HOLE CARDS ***
+Dealt to Hero [?? ??]
+*** SUMMARY ***
+Total pot 2 BB | Frames 34908–37970
+
+PokerStars Hand #57: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:03:04 ET
+Table 'HL3409' 9-max Seat #? is the button
+Seat 1: LemmyKill ($37.30 in chips)
+Seat 2: Razvan ($49.80 in chips)
+Seat 3: fjhfffeee ($21.20 in chips)
+Seat 4: james123161 ($5.91 in chips)
+Seat 5: CharlotteJay ($9.55 in chips)
+Seat 6: caodaibang ($14.50 in chips)
+Seat 7: hungkb168 ($38.00 in chips)
+Seat 8: 13 ($19.20 in chips)
+Seat 9: 119% ($0.20 in chips)
+*** HOLE CARDS ***
+Dealt to Hero [?? ??]
+*** SUMMARY ***
+Total pot 9,5 BB | Frames 35064–38382
+
+PokerStars Hand #58: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:03:04 ET
+Table 'HL4358' 9-max Seat #? is the button
+Seat 1: Fataliti1987 ($40.70 in chips)
+Seat 2: htung2610 ($32.60 in chips)
+Seat 3: tient43 ($93.40 in chips)
+Seat 4: re我必推 ($65.40 in chips)
+Seat 5: PhuongTu ($8.47 in chips)
+Seat 6: vgghbbb ($10.00 in chips)
+Seat 7: xavegunner ($0.11 in chips)
+Seat 8: 13 ($49.40 in chips)
+Seat 9: 75% ($1.43 in chips)
+13: posts small blind $0.05
+htung2610: posts big blind $0.10
+re我必推: posts straddle $0.20
+*** HOLE CARDS ***
+Dealt to Hero [?? ??]
+*** SUMMARY ***
+Total pot 36,6 BB | Frames 36490–38382
+
+PokerStars Hand #59: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:03:04 ET
+Table 'TABLE_BL' 9-max Seat #? is the button
+Seat 1: PAINKILLER ($24.60 in chips)
+Seat 2: TommyBuc... ($24.40 in chips)
+Seat 3: 13 ($10.80 in chips)
+Seat 4: 拖拉机维修 ($21.80 in chips)
+Seat 5: wg12112 ($10.70 in chips)
+Seat 6: 小象腿 ($32.40 in chips)
+Seat 7: Fataliti1987 ($60.30 in chips)
+Seat 8: dLzinN ($24.10 in chips)
+TommyBuc...: posts big blind $0.10
+拖拉机维修: posts straddle $0.20
+*** HOLE CARDS ***
+Dealt to Hero [?? ??]
+*** SUMMARY ***
+Total pot 7,5 BB | Frames 37150–38382
+
+PokerStars Hand #60: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:03:04 ET
+Table 'TABLE_BR' 9-max Seat #? is the button
+Seat 1: Celofane ($30.60 in chips)
+Seat 2: 求求你让... ($21.40 in chips)
+Seat 3: reidepaus ($27.90 in chips)
+Seat 4: 窝么上山 ($13.50 in chips)
+Seat 5: richardswndo ($5.52 in chips)
+Seat 6: 推你老尾... ($10.10 in chips)
+Seat 7: 10 ($49.40 in chips)
+Celofane: posts small blind $0.05
+reidepaus: posts big blind $0.10
+richardswndo: posts straddle $0.20
+*** HOLE CARDS ***
+Dealt to Hero [?? ??]
+*** SUMMARY ***
+Total pot ? | Frames 37970–38382
+
+PokerStars Hand #1: Hold'em No Limit ($0.05/$0.10/$0.20) - 2026/05/18 23:04:29 ET
+Table 'HL3409' 9-max Seat #? is the button
+Seat 1: LemmyKill ($33.50 in chips)
+Seat 2: Loki188 ($8.92 in chips)
+Seat 3: fjhfffeee ($9.75 in chips)
+Seat 4: reddam97 ($52.00 in chips)
+Seat 5: CharlotteJay ($8.57 in chips)
+Seat 6: caodaibang ($14.50 in chips)
+Seat 7: hungkb168 ($27.20 in chips)
+Seat 8: 8 ($24.40 in chips)
+Seat 9: 75% ($1.35 in chips)
+Seat 10: 119% ($2.50 in chips)
+caodaibang: posts small blind $0.05
+Loki188: posts big blind $0.10
+fjhfffeee: posts straddle $0.20
+*** HOLE CARDS ***
+Dealt to 10 [?? ??]
+*** FLOP *** [?? ?? ??]
+*** TURN *** [?? ?? ??] [??]
+*** RIVER *** [?? ?? ??] [??] [??]
+*** SUMMARY ***
+Total pot 4 BB | Frames 84–1666
+
