@@ -88,6 +88,30 @@ Testes sem vídeo: `python -m pytest tests/` (pot resolver com fixtures
 reais, round-trip writer→parser→scorer, boards sintéticos com os 52
 templates).
 
+## Próxima fase: ações por jogador + winner + showdown
+
+Assets já no repo (origem: Capturer_Hand, mesmo cliente):
+- `templates/actions/` — rótulos que aparecem ABAIXO de cada seat quando o
+  jogador age: `desistir` (fold), `pagar` (call), `aumentar` (raise),
+  `passar` (check), `Aposta` (bet), `allin`, `straddle`, `winner`,
+  `mostrar_cartas`. Detectar por template matching (find_all) e associar
+  ao seat mais próximo — mesma técnica do dealer_btn/blinds.
+- `templates/cards_seats/left/` e `right/` — 52+52 cartas de showdown do
+  vilão (carta esquerda e direita do combo têm renderização diferente).
+
+Plano:
+1. `vision/action_reader.py`: por frame, encontrar rótulos de ação +
+   valor apostado ao lado (OCR "X BB") e mapear ao seat
+2. Tracker acumula (seat, ação, valor, street) → HH com linhas de ação
+3. `winner` no fim da mão (template winner + seat) — fecha o último campo
+   do scorer
+4. Showdown do vilão (cards_seats) → combos completos no HH
+5. Com fold/showdown exatos, trocar a heurística do pot_resolver pelo
+   sinal real (showdown=True/False)
+
+Validar sempre: `python tools/validate_gabarito.py ...` (o gabarito tem as
+ações reais de cada mão — o scorer pode ganhar um campo `actions`).
+
 ## Estrutura
 
 ```
