@@ -40,6 +40,22 @@ Templates necessários:
 - `bb_label`      — chip/texto de big blind
 - `hero_cards_bg` — fundo da área de cartas do hero
 
+## Leitura de cartas (vision/card_reader.py)
+
+- `templates/cards/` — 52 PNGs das cartas do board (origem: projeto
+  Capturer_Hand, mesmo cliente WPT Global/Nexa). Board lido por template
+  matching 1:1 (cartas reais pontuam 0.95+, ruído <0.40).
+- Hole cards do hero são renderizadas menores (~70%) e inclinadas —
+  template matching NÃO funciona nelas. São lidas por máscara de cor HSV
+  (naipe) + classificação de forma do glifo branco do rank (referências
+  extraídas dos próprios templates, varredura de rotação ±9°).
+- Tudo 100% CPU — sem CNN/GPU por decisão de projeto (PC modesto).
+- O tracker vota entre frames; o voto majoritário por slot elimina erros
+  de frames de animação.
+
+Cores dos naipes no WPT Global (HSV): ♣ verde (H 55-90), ♦ azul
+(H 95-130), ♥ vermelho (H<15 ou >165), ♠ escuro (V<90).
+
 ## Comandos
 
 ```bash
