@@ -1,0 +1,40 @@
+{
+  "_doc": [
+    "Sequências REAIS de leituras do display 'Pote Total' (1 leitura/s),",
+    "capturadas do video_cortado_1min.mp4 (validação com gabarito).",
+    "Formato: [segundo, texto_lido]. O display INCLUI a aposta em andamento",
+    "e NÃO desconta aposta não paga devolvida quando todos foldam — por",
+    "isso o último valor pode ser maior que o total real do hand history.",
+    "hand_boundaries: segundos aproximados de início/fim de cada mão."
+  ],
+  "mesa2_HL2332": {
+    "reads": [[0, "29,1 BB"], [4, "48,1 BB"], [6, "67 BB"], [13, "7,5 BB"],
+              [23, "9,5 BB"], [28, "20,1 BB"], [36, "28,7 BB"],
+              [46, "37,9 BB"], [47, "47 BB"], [63, "70,7 BB"],
+              [73, "4 BB"], [74, "7,5 BB"]],
+    "hand_2287002": {
+      "inicio_s": 13, "fim_s": 72,
+      "total_real_bb": 47.1,
+      "obs": "dLzinN apostou 23,6 BB no turn (display foi a 70,7), XTSB鱼 foldou, aposta devolvida — total real 47,1"
+    }
+  },
+  "mesa3_HL3048": {
+    "reads": [[0, "7 BB"], [2, "9 BB"], [5, "16,5 BB"], [9, "22 BB"],
+              [12, "41,3 BB"], [14, "55,1 BB"], [21, "68,9 BB"],
+              [36, "91,6 BB"], [42, "114 BB"], [51, "171 BB"],
+              [60, "4 BB"], [61, "9,5 BB"], [72, "20,1 BB"]],
+    "hand_117002": {
+      "inicio_s": 0, "fim_s": 59,
+      "total_real_bb": 114.0,
+      "obs": "Hamster813 apostou 57,2 BB no turn (display foi a 171), FishGeorge foldou, aposta devolvida — total real 114"
+    }
+  },
+  "mesa1_HL4017": {
+    "reads": [[10, "7,5 BB"], [15, "21,5 BB"]],
+    "hand_117001": {
+      "inicio_s": 0, "fim_s": 59,
+      "total_real_bb": 21.5,
+      "obs": "Mão foi a showdown (checks no flop/turn/river) — display final 21,5 É o total real"
+    }
+  }
+}
