@@ -23,11 +23,13 @@ from __future__ import annotations
 import math
 import cv2
 import numpy as np
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
 from capture.table_regions import TableRegion, HERO_CARDS_ROI
+from vision.card_reader import read_board_detailed, read_hero_cards
 
 
 # ── Fase ──────────────────────────────────────────────────────────────────────
@@ -130,6 +132,8 @@ class TableTracker:
         self._blinds       = {}
         self._pot_street   = {}
         self._hero_nick    = "Hero"
+        self._hero_votes: Counter = Counter()
+        self._board_obs: list[tuple[int, str]] = []
 
         # Referência do board ROI no início da street atual.
         # Comparamos cada frame contra essa referência para detectar novas cartas.
@@ -153,6 +157,8 @@ class TableTracker:
 
         if d_pos:
             self._dealer_pos = d_pos
+
+        self._collect_cards(mesa)
 
         if completed:
             self.completed.append(completed)
@@ -208,6 +214,52 @@ class TableTracker:
 
         return None
 
+    # ── Leitura de cartas (com votação entre frames) ──────────────────────────
+
+    _HERO_READS_MAX = 8   # para de ler após N leituras completas do par
+
+    def _collect_cards(self, mesa: np.ndarray) -> None:
+        """
+        Acumula leituras de cartas durante a mão. Cartas ficam visíveis por
+        muitos frames; o voto majoritário em _finish_hand elimina erros de
+        frames de animação ou oclusão momentânea.
+        """
+        if self._phase in (Phase.PREFLOP, Phase.FLOP, Phase.TURN, Phase.RIVER):
+            if sum(self._hero_votes.values()) < self._HERO_READS_MAX:
+                cards = read_hero_cards(mesa, self._ocr)
+                if len(cards) == 2:
+                    self._hero_votes[tuple(cards)] += 1
+
+        if self._phase in (Phase.FLOP, Phase.TURN, Phase.RIVER):
+            for card, x in read_board_detailed(mesa):
+                self._board_obs.append((x, card))
+
+    def _voted_hero_cards(self) -> list[str]:
+        if not self._hero_votes:
+            return []
+        return list(self._hero_votes.most_common(1)[0][0])
+
+    def _voted_board(self) -> list[str]:
+        """
+        Agrupa as observações por posição x (cartas do board ficam ~60px
+        entre centros; gap > 25px separa slots) e tira o voto majoritário
+        de cada slot, em ordem da esquerda para a direita.
+        """
+        if not self._board_obs:
+            return []
+        obs = sorted(self._board_obs)
+        clusters: list[list[tuple[int, str]]] = [[obs[0]]]
+        for x, card in obs[1:]:
+            if x - clusters[-1][-1][0] > 25:
+                clusters.append([])
+            clusters[-1].append((x, card))
+
+        board = []
+        for cluster in clusters[:5]:
+            counts = Counter(card for _, card in cluster)
+            board.append(counts.most_common(1)[0][0])
+        return board
+
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _board_street_changed(self, mesa: np.ndarray) -> bool:
@@ -247,6 +299,8 @@ class TableTracker:
         self._table_info     = table_info
         self._blinds         = blinds
         self._street_ref_roi = None
+        self._hero_votes     = Counter()
+        self._board_obs      = []
         self._players        = self._read_plyrs(mesa, self._ocr)
         self._hero_nick      = self._read_hero(mesa, self._ocr)
         pot = self._read_pot(mesa, self._finder, self._ocr)
@@ -265,8 +319,8 @@ class TableTracker:
             dealer_pos    = self._dealer_pos,
             blinds        = dict(self._blinds),
             hero_nick     = self._find_hero_nick(),
-            hero_cards    = [],
-            board         = [],
+            hero_cards    = self._voted_hero_cards(),
+            board         = self._voted_board(),
             pot_by_street = dict(self._pot_street),
             frame_start   = self._frame_start,
             frame_end     = frame_num,
