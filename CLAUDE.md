@@ -67,7 +67,17 @@ python main.py --scan frame.png
 
 # Processar vídeo completo
 python main.py video.mp4
+
+# Validar contra ground truth real (3 mãos verificadas à mão)
+python tools/validate_gabarito.py ../Capturer_Hand/video_cortado_1min.mp4 ../Capturer_Hand/gabarito.txt
 ```
+
+## Validação (estado em 2026-06-11)
+
+Score contra gabarito real: **board 1.00, hole cards 1.00, streets 1.00,
+pot 0.67** (média 0.917). Limitação conhecida do pot: o display "Pote
+Total" inclui aposta em andamento e não desconta aposta não paga devolvida
+— corrigir exige detecção de ações (próxima fase).
 
 ## Estrutura
 

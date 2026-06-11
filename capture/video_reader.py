@@ -25,8 +25,13 @@ class VideoReader:
     def __init__(
         self,
         path: str,
-        diff_threshold: float = 0.008,   # fração de pixels que mudaram
-        min_interval_s: float = 0.1,     # ignora mudanças mais rápidas que 100ms
+        # 0.002 do frame 1920x1080 inteiro: uma carta virando numa única
+        # mesa (~4000px = 0.2%) precisa disparar; com 0.008 só animações
+        # grandes passavam e o tracker perdia streets e a janela curta das
+        # hole cards (hero que folda cedo). Medido: 23 frames/min @0.008 →
+        # 69 @0.002 no vídeo de validação.
+        diff_threshold: float = 0.002,   # fração de pixels que mudaram
+        min_interval_s: float = 0.3,     # ignora mudanças mais rápidas que isso
         sample_rate: int      = 2,       # analisa 1 de cada N frames (velocidade)
     ):
         self.path           = path
@@ -63,7 +68,15 @@ class VideoReader:
 
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-            if prev_gray is not None:
+            if prev_gray is None:
+                # Emite o primeiro frame sempre: o vídeo pode começar com
+                # mãos em andamento, e cada frame perdido encurta a janela
+                # de leitura das hole cards (hero que folda cedo).
+                yield VideoFrame(index=frame_idx,
+                                 timestamp=frame_idx / self.fps,
+                                 image=frame)
+                last_yielded = frame_idx
+            else:
                 diff   = cv2.absdiff(gray, prev_gray)
                 change = (diff > 20).mean()   # fração de pixels alterados
                 gap    = frame_idx - last_yielded

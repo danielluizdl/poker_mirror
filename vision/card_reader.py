@@ -32,15 +32,18 @@ CARDS_DIR = Path("templates") / "cards"
 _BOARD_Y1, _BOARD_Y2 = 140, 300
 _BOARD_X1, _BOARD_X2 = 180, 760
 
-_MIN_SCORE  = 0.75   # threshold de aceitação (real: hits 0.95+, ruído <0.40)
+_MIN_SCORE  = 0.70   # threshold de aceitação em meia resolução
+                     # (medido: cartas reais 0.87+, ruído <0.45)
 _NMS_RADIUS = 30     # cartas do board ficam ~60px entre centros
 
 # Área onde as hole cards do hero podem aparecer (medida em frames reais).
 # A posição exata varia alguns pixels entre mesas, então a localização
 # das cartas dentro deste ROI é dinâmica (por máscara de cor).
+# y1=350: janelas maiores renderizam as cartas mais acima — com 370 o topo
+# dos glifos era cortado no video_cortado_1min (validação com gabarito).
 # y2=438 fica acima da barra com o nick do hero (texto branco confunde
 # a localização por máscara).
-_HERO_Y1, _HERO_Y2 = 370, 438
+_HERO_Y1, _HERO_Y2 = 350, 438
 _HERO_X1, _HERO_X2 = 400, 540
 
 # Fração mínima de pixels branco-vivos (o glifo do rank) no ROI do hero
@@ -70,6 +73,65 @@ def _get_bank() -> dict[str, np.ndarray]:
     return _bank
 
 
+# As cartas renderizam em tamanhos diferentes conforme o tamanho da janela
+# da mesa (varia entre gravações e entre mesas da mesma gravação — visto na
+# validação com gabarito: board da mesa top-right a ~84% dos templates).
+# O banco é reescalado sob demanda e cacheado por escala.
+
+_SCALES = (1.0, 0.96, 0.92, 0.88, 0.84, 0.80, 1.04, 1.08)
+_scaled_banks: dict[float, dict[str, np.ndarray]] = {}
+
+
+def _get_bank_scaled(scale: float) -> dict[str, np.ndarray]:
+    if scale == 1.0:
+        return _get_bank()
+    if scale not in _scaled_banks:
+        _scaled_banks[scale] = {
+            card: cv2.resize(tmpl, None, fx=scale, fy=scale,
+                             interpolation=cv2.INTER_AREA)
+            for card, tmpl in _get_bank().items()
+        }
+    return _scaled_banks[scale]
+
+
+def find_board_scale(mesa: np.ndarray) -> float | None:
+    """
+    Detecta a escala de renderização das cartas desta mesa varrendo o banco
+    em várias escalas. Na escala certa as cartas reais pontuam 0.95+; numa
+    escala errada um template de OUTRO rank pode passar de 0.75 (falso
+    positivo) mas não chega a 0.90. Retorna a melhor escala ou None se nada
+    convincente foi encontrado (ex: board ainda vazio).
+
+    Custo: 52 templates × 8 escalas — chamar só quando o board muda, e
+    cachear o resultado por mesa (a janela não muda de tamanho na sessão).
+    """
+    strip = mesa[_BOARD_Y1:_BOARD_Y2, _BOARD_X1:_BOARD_X2]
+    if strip.size == 0:
+        return None
+
+    def quality(scale: float) -> float:
+        hits = _nms(_match_board(strip, scale))
+        if not hits:
+            return 0.0
+        scores = sorted((v[4] for v in hits.values()), reverse=True)[:3]
+        return sum(scores) / len(scores)
+
+    q_base = quality(1.0)
+    best_scale, best_q = 1.0, q_base
+    for scale in _SCALES:
+        if scale == 1.0:
+            continue
+        q = quality(scale)
+        if q > best_q:
+            best_scale, best_q = scale, q
+
+    # Só desvia de 1.0 com vantagem clara — vídeo borrado faz escalas
+    # vizinhas empatarem por ruído, e 1.0 é o tamanho nativo dos templates.
+    if best_scale != 1.0 and best_q < q_base + 0.05:
+        best_scale, best_q = 1.0, q_base
+    return best_scale if best_q >= 0.75 else None
+
+
 # ── Banco de glifos de rank ───────────────────────────────────────────────────
 # Extraídos dos próprios templates do board (mesma fonte das cartas do hero,
 # que são renderizadas menores e inclinadas). A normalização por bounding box
@@ -83,6 +145,23 @@ def _glyph_mask(img_bgr: np.ndarray, v_min: int = 150) -> np.ndarray:
     """Máscara dos pixels creme/brancos (glifo e pips) de uma carta."""
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
     return ((hsv[:, :, 2] > v_min) & (hsv[:, :, 1] < 90)).astype(np.uint8)
+
+
+def _largest_component(mask: np.ndarray, min_frac: float = 0.25) -> np.ndarray:
+    """
+    Remove componentes conexos pequenos da máscara — ruído de borda
+    (pedaços da carta vizinha entram no recorte e, incluídos no bounding
+    box, deformam o glifo normalizado: um '3' limpo virava '8').
+    Mantém todos os componentes com área ≥ min_frac × maior componente:
+    o 'T' renderiza como '10' (dois componentes) e o '1' precisa ficar.
+    """
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        mask.astype(np.uint8), 8)
+    if n <= 2:
+        return mask
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    keep = 1 + np.where(areas >= min_frac * areas.max())[0]
+    return np.isin(labels, keep).astype(np.uint8)
 
 
 def _bbox_norm(mask: np.ndarray) -> np.ndarray | None:
@@ -109,11 +188,12 @@ def _get_glyph_bank() -> dict[str, list[np.ndarray]]:
     return _glyph_bank
 
 
-def _classify_rank_glyph(mask: np.ndarray, min_score: float = 0.72) -> str | None:
+def _classify_rank_glyph(mask: np.ndarray, min_score: float = 0.72,
+                         angles: tuple = (-9, -6, -3, 0, 3, 6, 9)) -> str | None:
     """
-    Classifica o glifo branco de uma hole card do hero comparando a forma
-    com os glifos dos templates do board, varrendo rotações de -9° a +9°
-    (as cartas do hero ficam em leque, levemente giradas).
+    Classifica o glifo branco de um rank comparando a forma com os glifos
+    dos templates do board. `angles` varre rotações (as hole cards do hero
+    ficam em leque; cartas do board são retas — usar angles=(0,)).
     """
     if mask is None or mask.size == 0 or mask.sum() < 15:
         return None
@@ -127,9 +207,12 @@ def _classify_rank_glyph(mask: np.ndarray, min_score: float = 0.72) -> str | Non
     center = (pw / 2, ph / 2)
 
     best_rank, best_score = None, 0.0
-    for angle in (-9, -6, -3, 0, 3, 6, 9):
-        rot = cv2.warpAffine(
-            padded, cv2.getRotationMatrix2D(center, angle, 1.0), (pw, ph))
+    for angle in angles:
+        if angle == 0:
+            rot = padded
+        else:
+            rot = cv2.warpAffine(
+                padded, cv2.getRotationMatrix2D(center, angle, 1.0), (pw, ph))
         norm = _bbox_norm(rot > 0)
         if norm is None:
             continue
@@ -140,6 +223,24 @@ def _classify_rank_glyph(mask: np.ndarray, min_score: float = 0.72) -> str | Non
                     best_rank, best_score = rank, score
 
     return best_rank if best_score >= min_score else None
+
+
+def _rank_from_glyph(strip: np.ndarray, x: int, y: int,
+                     w: int, h: int) -> str | None:
+    """
+    Rank de uma carta do board pela forma do glifo branco no canto superior
+    esquerdo (mesma região usada para extrair o banco de glifos). Mais
+    discriminativo que o matching de carta inteira quando o vídeo é borrado:
+    o glifo é pequeno demais para pesar no score global, e dígitos parecidos
+    (5↔3, 2↔3, 3↔6, 7↔2) acabam empatando — visto na validação com gabarito.
+    """
+    ih, iw = strip.shape[:2]
+    region = strip[max(0, y):min(ih, y + int(h * 0.45)),
+                   max(0, x):min(iw, x + int(w * 0.60))]
+    if region.size == 0:
+        return None
+    mask = _largest_component(_glyph_mask(region))
+    return _classify_rank_glyph(mask, angles=(0,))
 
 
 def _fmt(card: str) -> str:
@@ -179,40 +280,66 @@ def detect_suit(region: np.ndarray) -> str | None:
 
 # ── Board: template matching ──────────────────────────────────────────────────
 
-def read_board(mesa: np.ndarray) -> list[str]:
+def read_board(mesa: np.ndarray, scale: float = 1.0) -> list[str]:
     """
     Detecta as cartas comunitárias visíveis. Retorna lista ordenada por
     posição x, ex: ['9c', '9h', 'Tc']. Lista vazia se não há board.
     """
-    return [card for card, _ in read_board_detailed(mesa)]
+    return [card for card, _ in read_board_detailed(mesa, scale)]
 
 
-def read_board_detailed(mesa: np.ndarray) -> list[tuple[str, int]]:
+def read_board_detailed(mesa: np.ndarray,
+                        scale: float = 1.0) -> list[tuple[str, int]]:
     """
     Como read_board, mas retorna [(carta, x)] — o x permite ao tracker
-    votar por slot ao longo de vários frames.
+    votar por slot ao longo de vários frames. `scale` vem de
+    find_board_scale (cartas renderizam menores/maiores conforme o
+    tamanho da janela da mesa).
     """
     strip = mesa[_BOARD_Y1:_BOARD_Y2, _BOARD_X1:_BOARD_X2]
     if strip.size == 0:
         return []
 
-    bank = _get_bank()
-    hits: dict[str, tuple[int, int, int, int, float]] = {}
+    hits = _match_board(strip, scale)
+    hits = _nms(hits)
 
-    for card, tmpl in bank.items():
+    # O matching localiza os slots; rank e naipe são re-classificados por
+    # evidência direta do frame (glifo e cor de fundo), mais robustos a blur.
+    ih, iw = strip.shape[:2]
+    out: list[tuple[str, int]] = []
+    for card, (x, y, w, h, _score) in sorted(hits.items(),
+                                             key=lambda kv: kv[1][0]):
+        region = strip[max(0, y):min(ih, y + h), max(0, x):min(iw, x + w)]
+        suit = detect_suit(region) or card[1]
+        rank = _rank_from_glyph(strip, x, y, w, h) or card[0].upper()
+        out.append((rank + suit, x))
+    return out
+
+
+def _match_board(strip: np.ndarray,
+                 scale: float) -> dict[str, tuple[int, int, int, int, float]]:
+    """
+    Template matching cru do banco (na escala dada) contra o strip.
+
+    Roda em MEIA resolução — 3× mais rápido (CPU modesto, 4 mesas, 52
+    templates por frame) e suficiente: o matching só precisa LOCALIZAR os
+    slots; rank e naipe são reclassificados em resolução cheia pelo glifo
+    e pela cor de fundo. Coordenadas retornadas já em resolução cheia.
+    """
+    small = cv2.resize(strip, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    half_bank = _get_bank_scaled(scale * 0.5)
+    full_bank = _get_bank_scaled(scale)
+    hits: dict[str, tuple[int, int, int, int, float]] = {}
+    for card, tmpl in half_bank.items():
         th, tw = tmpl.shape[:2]
-        if th > strip.shape[0] or tw > strip.shape[1]:
+        if th > small.shape[0] or tw > small.shape[1]:
             continue
-        res = cv2.matchTemplate(strip, tmpl, cv2.TM_CCOEFF_NORMED)
+        res = cv2.matchTemplate(small, tmpl, cv2.TM_CCOEFF_NORMED)
         _, score, _, loc = cv2.minMaxLoc(res)
         if score >= _MIN_SCORE:
-            hits[card] = (loc[0], loc[1], tw, th, float(score))
-
-    hits = _nms(hits)
-    hits = _suit_correction(hits, strip)
-
-    ordered = sorted(hits.items(), key=lambda kv: kv[1][0])
-    return [(_fmt(card), pos[0]) for card, pos in ordered]
+            fh, fw = full_bank[card].shape[:2]
+            hits[card] = (loc[0] * 2, loc[1] * 2, fw, fh, float(score))
+    return hits
 
 
 def _nms(hits: dict, radius: int = _NMS_RADIUS) -> dict:
@@ -232,22 +359,6 @@ def _nms(hits: dict, radius: int = _NMS_RADIUS) -> dict:
         kept[card] = (x, y, w, h, s)
         occupied.append((cx, cy))
     return kept
-
-
-def _suit_correction(hits: dict, strip: np.ndarray) -> dict:
-    """
-    Confere o naipe de cada hit pela cor real do fundo no frame.
-    Corrige confusões residuais do matching (ex: 'ts' sobre fundo azul → 'td').
-    """
-    ih, iw = strip.shape[:2]
-    corrected: dict = {}
-    for card, (x, y, w, h, score) in hits.items():
-        region = strip[max(0, y):min(ih, y + h), max(0, x):min(iw, x + w)]
-        suit = detect_suit(region)
-        final = card[0] + suit if (suit and suit != card[1]) else card
-        if final not in corrected or score > corrected[final][4]:
-            corrected[final] = (x, y, w, h, score)
-    return corrected
 
 
 # ── Hero: máscara de cor + OCR ────────────────────────────────────────────────
@@ -317,8 +428,13 @@ def read_hero_cards(mesa: np.ndarray, ocr) -> list[str]:
     # fica parcialmente coberta pela direita e é mais estreita, então o meio
     # cairia em cima do glifo direito. Usa-se o maior gap entre os dois
     # aglomerados de colunas brancas (os glifos de rank).
+    # O split olha só o topo do box (40%): mais abaixo os pips brancos
+    # entram na faixa e o maior gap passa a ser entre pip e borda — o split
+    # caía no meio da carta direita e a fatia restante (só o pip) era
+    # classificada como rank 'A' (visto na validação com gabarito).
     glyph_y2 = y_lo + int((y_hi - y_lo) * 0.72)
-    x_mid = _glyph_gap_split(white[y_lo:glyph_y2, x_lo:x_hi + 1])
+    split_y2 = y_lo + max(int((y_hi - y_lo) * 0.40), 12)
+    x_mid = _glyph_gap_split(white[y_lo:split_y2, x_lo:x_hi + 1])
     x_mid = x_lo + x_mid if x_mid is not None else (x_lo + x_hi) // 2
 
     cards: list[str] = []
@@ -346,7 +462,7 @@ def read_hero_cards(mesa: np.ndarray, ocr) -> list[str]:
         row_runs = [r for r in _runs(gw.sum(axis=1) >= 2) if r[1] - r[0] >= 6]
         if row_runs:
             gw = gw[row_runs[0][0]:row_runs[0][1] + 1]
-        rank = _classify_rank_glyph(gw)
+        rank = _classify_rank_glyph(_largest_component(gw))
         if rank is None:
             gys, gxs = np.where(gw)
             if len(gys) >= 20:
