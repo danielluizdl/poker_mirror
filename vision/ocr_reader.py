@@ -26,10 +26,17 @@ _POT_ZONE_Y = (170, 340)   # y1, y2 relativo à mesa 540px
 
 # ── Pot ───────────────────────────────────────────────────────────────────────
 
+_NUM_PREFIX = re.compile(r'^([\d][\d.,]*)')
+
+
 def read_pot(mesa: np.ndarray, finder, ocr) -> str | None:
     """
     Lê o valor do pote lendo o texto à direita do template pot_label.
-    Evita confundir com stacks de jogadores.
+
+    O RapidOCR fragmenta "47,1 BB" em caixas sobrepostas ['47,', '7,1',
+    'BB']; juntar tudo e procurar o número grudado em 'BB' devolvia o
+    fragmento errado ('7,1') de forma sistemática. O valor começa logo
+    após o rótulo, então vale o fragmento numérico mais à ESQUERDA.
     """
     crop = finder.crop_right_of(mesa, "pot_label", offset_x=4, width=220, height=26)
     if crop is None or crop.size == 0:
@@ -37,9 +44,16 @@ def read_pot(mesa: np.ndarray, finder, ocr) -> str | None:
     result, _ = ocr(crop)
     if not result:
         return None
-    text = " ".join(r[1] for r in result)
-    m = _VALUE_BB.search(text)
-    return m.group(0).strip() if m else None
+
+    frags = sorted(result, key=lambda r: min(p[0] for p in r[0]))
+    text_all = " ".join(r[1] for r in frags)
+    if "BB" not in text_all.upper():
+        return None
+    for r in frags:
+        m = _NUM_PREFIX.match(r[1].strip())
+        if m:
+            return f"{m.group(1).rstrip(',.')} BB"
+    return None
 
 
 # ── Blinds ────────────────────────────────────────────────────────────────────

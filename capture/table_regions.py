@@ -93,10 +93,13 @@ HERO_CARDS_ROI = (310, 390, 390, 470)   # (x1, y1, x2, y2) — área das 2 carta
 HERO_NAME_ROI  = (300, 436, 620, 458)   # nome do hero
 POT_VALUE_ROI  = (460, 158, 650, 182)   # valor numérico à direita do "Pote Total :"
 
-# Faixa central onde fichas de aposta entram/saem do pote. Usada como proxy de
-# "houve ação" (mudança visual entre frames) na inferência de ações — ver
-# engine/hand_tracker.py:_infer_actions. Fica ABAIXO do board (185–265) para
-# não confundir aparição de cartas com movimento de fichas.
-# PROVISÓRIO: mapeado por estimativa, não validado contra o video.mp4 neste
-# ambiente (vídeo ausente). Recalibrar visualmente antes de confiar nos números.
-ACTION_ROI     = (200, 270, 700, 340)   # (x1, y1, x2, y2) — anel de apostas
+# Anel onde fichas de aposta aparecem (ao lado de cada jogador, ao redor da
+# mesa inteira — não só no centro). Usado como proxy de "houve ação" (mudança
+# visual entre frames) na inferência de ações — ver
+# engine/hand_tracker.py:_infer_actions.
+# Calibrado visualmente contra video_cortado_1min.mp4: apostas observadas em
+# y≈110 (topo), y≈210 (laterais) e y≈330-360 (baixo).
+ACTION_RING_OUTER = (140, 90, 820, 380)    # (x1, y1, x2, y2) — área de apostas
+# Zona excluída do anel: board + "Pote Total" — carta virando e pot mudando
+# não são movimento de fichas de aposta.
+ACTION_RING_HOLE  = (300, 150, 690, 270)

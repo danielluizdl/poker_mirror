@@ -102,6 +102,7 @@ def _score_streets(got: list[str], exp: list[str]) -> float | None:
 
 def _score_pot(got: tuple[float, str] | None,
                exp: tuple[float, str] | None,
+               bb_value: float | None = None,
                tol: float = 0.10) -> float | None:
     if exp is None:
         return None
@@ -110,7 +111,13 @@ def _score_pot(got: tuple[float, str] | None,
     gv, gu = got
     ev, eu = exp
     if gu != eu:
-        return None          # unidades diferentes ($ vs BB) → não comparável
+        # Converte BB → $ (ou vice-versa) usando o stake da mesa, se conhecido.
+        if bb_value and gu == "BB" and eu == "$":
+            gv, gu = gv * bb_value, "$"
+        elif bb_value and gu == "$" and eu == "BB":
+            gv, gu = gv / bb_value, "BB"
+        else:
+            return None      # sem stake conhecido → não comparável
     if ev == 0:
         return 1.0 if gv == 0 else 0.0
     return 1.0 if abs(gv - ev) <= tol * max(abs(ev), 1e-9) else 0.0
@@ -163,12 +170,14 @@ def score_hand(hand: Hand, gab: GabaritoHand,
     got_str    = _post_preflop_streets(hand.street_sequence())
     exp_str    = _post_preflop_streets(gab.streets)
 
+    bb_value = (hand.stakes or {}).get("bb") or None
+
     fields: dict[str, float | None] = {
         "board":   _score_seq(got_board, exp_board),
         "hole":    _score_set(got_hole, exp_hole),
         "streets": _score_streets(got_str, exp_str),
         "winner":  _score_winner(winner, gab.winner),
-        "pot":     _score_pot(_hand_total_pot(hand), gab.total_pot),
+        "pot":     _score_pot(_hand_total_pot(hand), gab.total_pot, bb_value),
     }
 
     details = {
