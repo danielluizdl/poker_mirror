@@ -74,10 +74,19 @@ python tools/validate_gabarito.py ../Capturer_Hand/video_cortado_1min.mp4 ../Cap
 
 ## Validação (estado em 2026-06-11)
 
-Score contra gabarito real: **board 1.00, hole cards 1.00, streets 1.00,
-pot 0.67** (média 0.917). Limitação conhecida do pot: o display "Pote
-Total" inclui aposta em andamento e não desconta aposta não paga devolvida
-— corrigir exige detecção de ações (próxima fase).
+Score contra gabarito real: **1.000 — board, hole cards, streets e pot
+perfeitos nas 3 mãos verificadas**. O campo `winner` ainda não é extraído
+(não pontuado).
+
+O pot usa `engine/pot_resolver.py`: o display "Pote Total" inclui aposta
+em andamento e não desconta aposta não paga devolvida; o resolver detecta
+o padrão (último salto sem resposta + mão fechando logo depois) e
+desconta. É heurística — a detecção de ações (próxima fase) dará o sinal
+exato de showdown/fold.
+
+Testes sem vídeo: `python -m pytest tests/` (pot resolver com fixtures
+reais, round-trip writer→parser→scorer, boards sintéticos com os 52
+templates).
 
 ## Estrutura
 

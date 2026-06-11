@@ -81,24 +81,61 @@ def _find_nick_for_blind(blind_info: dict, players: list[dict]) -> str:
 
 # ── Formatação de uma mão ─────────────────────────────────────────────────────
 
+def _button_seat(hand: Hand) -> int | None:
+    """Assento (1-based) do jogador mais próximo do dealer button detectado."""
+    if not hand.players or not hand.dealer_pos:
+        return None
+    dx, dy = hand.dealer_pos
+    best_i, best_d = None, float("inf")
+    for i, p in enumerate(hand.players, start=1):
+        d = (p.get("cx", 0) - dx) ** 2 + (p.get("cy", 0) - dy) ** 2
+        if d < best_d:
+            best_i, best_d = i, d
+    return best_i
+
+
+def _final_pot_bb(hand: Hand) -> str | None:
+    for street in ("river", "turn", "flop", "preflop", "posting"):
+        if hand.pot_by_street.get(street):
+            return hand.pot_by_street[street]
+    return None
+
+
 def format_hand(hand: Hand, hand_num: int, timestamp: datetime | None = None) -> str:
-    ts = timestamp or datetime.now()
-    bb = hand.stakes.get("bb", 0.10)
-    sb = hand.stakes.get("sb", 0.05)
-    st = hand.stakes.get("str", 0.20)
+    """
+    Formata uma mão no padrão PokerStars — mesmo formato do gabarito real
+    (tests/gabarito_real.txt). Campos que a visão ainda não extrai (ações
+    por jogador, showdown, winner) são omitidos sem quebrar o formato.
+    """
+    ts   = timestamp or datetime.now()
+    bb   = hand.stakes.get("bb", 0.10)
+    sb   = hand.stakes.get("sb", 0.05)
+    st   = hand.stakes.get("str", 0.20)
+    ante = hand.stakes.get("ante", 0.0)
 
     lines: list[str] = []
 
-    # Cabeçalho
+    # Cabeçalho — ante entre parênteses, como no cliente: $0.05/$0.10/$0.20(0.05)
+    stakes_str = f"${sb:.2f}/${bb:.2f}/${st:.2f}"
+    if ante:
+        stakes_str += f"({ante:.2f})"
     lines.append(
         f"PokerStars Hand #{hand_num}: Hold'em No Limit "
-        f"(${sb:.2f}/${bb:.2f}/${st:.2f}) - "
-        f"{ts.strftime('%Y/%m/%d %H:%M:%S')} ET"
+        f"({stakes_str}) - {ts.strftime('%Y/%m/%d %H:%M:%S')} ET"
     )
-    lines.append(f"Table '{hand.table_name}' 9-max Seat #? is the button")
+
+    n_seats = len(hand.players) or 8
+    btn     = _button_seat(hand)
+    btn_str = f"Seat #{btn}" if btn else "Seat #1"
+    lines.append(f"Table '{hand.table_name}' {n_seats}-max {btn_str} is the button")
 
     # Assentos
     lines.extend(_seat_lines(hand.players, bb))
+
+    # Antes (todos os jogadores postam)
+    if ante:
+        for p in hand.players:
+            lines.append(f"{p['nick']}: posts the ante ${ante:.2f}")
 
     enriched_blinds = assign_blind_nicks(hand.blinds, hand.players)
     lines.extend(_blind_lines(enriched_blinds, hand.stakes))
@@ -109,17 +146,18 @@ def format_hand(hand: Hand, hand_num: int, timestamp: datetime | None = None) ->
     lines.append(f"Dealt to {hand.hero_nick} [{cards_str}]")
 
     # Streets
-    board = hand.board
-    if "flop" in hand.pot_by_street or len(board) >= 3:
+    board   = hand.board
+    streets = hand.street_sequence()
+    if "flop" in streets or len(board) >= 3:
         flop = " ".join(board[:3]) if len(board) >= 3 else "?? ?? ??"
         lines.append(f"*** FLOP *** [{flop}]")
 
-    if "turn" in hand.pot_by_street or len(board) >= 4:
+    if "turn" in streets or len(board) >= 4:
         flop = " ".join(board[:3]) if len(board) >= 3 else "?? ?? ??"
         turn = board[3] if len(board) >= 4 else "??"
         lines.append(f"*** TURN *** [{flop}] [{turn}]")
 
-    if "river" in hand.pot_by_street or len(board) >= 5:
+    if "river" in streets or len(board) >= 5:
         flop = " ".join(board[:3]) if len(board) >= 3 else "?? ?? ??"
         turn = board[3] if len(board) >= 4 else "??"
         river = board[4] if len(board) >= 5 else "??"
@@ -127,15 +165,11 @@ def format_hand(hand: Hand, hand_num: int, timestamp: datetime | None = None) ->
 
     # Sumário
     lines.append("*** SUMMARY ***")
-    pot_final = (
-        hand.pot_by_street.get("river")
-        or hand.pot_by_street.get("turn")
-        or hand.pot_by_street.get("flop")
-        or hand.pot_by_street.get("preflop")
-        or hand.pot_by_street.get("posting")
-        or "?"
-    )
-    lines.append(f"Total pot {pot_final} | Frames {hand.frame_start}–{hand.frame_end}")
+    pot_bb = _final_pot_bb(hand)
+    pot    = _bb_to_cash(pot_bb, bb) if pot_bb else "$?"
+    lines.append(f"Total pot {pot} | Rake $0.00")
+    if board:
+        lines.append(f"Board [{' '.join(board)}]")
     lines.append("")
 
     return "\n".join(lines)
