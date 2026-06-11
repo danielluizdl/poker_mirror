@@ -92,3 +92,11 @@ def table_at(x: int, y: int) -> TableRegion:
 HERO_CARDS_ROI = (310, 390, 390, 470)   # (x1, y1, x2, y2) — área das 2 cartas do hero
 HERO_NAME_ROI  = (300, 436, 620, 458)   # nome do hero
 POT_VALUE_ROI  = (460, 158, 650, 182)   # valor numérico à direita do "Pote Total :"
+
+# Faixa central onde fichas de aposta entram/saem do pote. Usada como proxy de
+# "houve ação" (mudança visual entre frames) na inferência de ações — ver
+# engine/hand_tracker.py:_infer_actions. Fica ABAIXO do board (185–265) para
+# não confundir aparição de cartas com movimento de fichas.
+# PROVISÓRIO: mapeado por estimativa, não validado contra o video.mp4 neste
+# ambiente (vídeo ausente). Recalibrar visualmente antes de confiar nos números.
+ACTION_ROI     = (200, 270, 700, 340)   # (x1, y1, x2, y2) — anel de apostas

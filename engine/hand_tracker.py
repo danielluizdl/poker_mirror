@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
-from capture.table_regions import TableRegion, HERO_CARDS_ROI
+from capture.table_regions import TableRegion, HERO_CARDS_ROI, ACTION_ROI
 from vision.card_reader import read_board_detailed, read_hero_cards
 
 
@@ -60,6 +60,15 @@ class Hand:
     pot_by_street: dict          # {posting, preflop, flop, turn, river} → "X BB"
     frame_start:   int
     frame_end:     int
+    actions_by_street: dict = field(default_factory=dict)
+    # {street → nº de frames com movimento de fichas no ACTION_ROI}. Proxy de
+    # "houve ação" naquela street (ver _infer_actions). Sem OCR de stack por
+    # frame aqui, então NÃO é fold/call/raise ainda — é o sinal cru que o
+    # futuro action detector vai classificar.
+
+    def actions_seen(self) -> dict[str, bool]:
+        """{street → True se algum movimento de aposta foi observado}."""
+        return {s: c > 0 for s, c in self.actions_by_street.items()}
 
     def street_sequence(self) -> list[str]:
         order = ["posting", "preflop", "flop", "turn", "river"]
@@ -76,6 +85,10 @@ _BOARD_CHANGE_THRESHOLD = 0.08
 
 # Saturação mínima (HSV) para considerar que há cartas do hero na região
 _SAT_THRESHOLD = 55
+
+# Fração mínima de pixels do ACTION_ROI que deve mudar entre dois frames para
+# considerar que houve movimento de fichas (= ação) naquele frame.
+_ACTION_CHANGE_THRESHOLD = 0.05
 
 
 def _mean_saturation(roi: np.ndarray) -> float:
@@ -101,6 +114,11 @@ def dealer_center(mesa: np.ndarray, finder) -> Optional[tuple[int, int]]:
 
 def _board_roi(mesa: np.ndarray) -> np.ndarray:
     return mesa[_BOARD_Y1:_BOARD_Y2, _BOARD_X1:_BOARD_X2]
+
+
+def _action_roi(mesa: np.ndarray) -> np.ndarray:
+    x1, y1, x2, y2 = ACTION_ROI
+    return mesa[y1:y2, x1:x2]
 
 
 # ── Tracker de uma mesa ───────────────────────────────────────────────────────
@@ -135,6 +153,11 @@ class TableTracker:
         self._hero_votes: Counter = Counter()
         self._board_obs: list[tuple[int, str]] = []
 
+        # Inferência de ações: conta frames com movimento de fichas por street.
+        # Referência rolante (frame anterior) p/ detectar movimento entre frames.
+        self._action_counts: Counter = Counter()
+        self._action_ref_roi: Optional[np.ndarray] = None
+
         # Referência do board ROI no início da street atual.
         # Comparamos cada frame contra essa referência para detectar novas cartas.
         self._street_ref_roi: Optional[np.ndarray] = None
@@ -159,6 +182,7 @@ class TableTracker:
             self._dealer_pos = d_pos
 
         self._collect_cards(mesa)
+        self._collect_actions(mesa)
 
         if completed:
             self.completed.append(completed)
@@ -260,6 +284,49 @@ class TableTracker:
             board.append(counts.most_common(1)[0][0])
         return board
 
+    # ── Inferência de ações ───────────────────────────────────────────────────
+    #
+    # ADAPTADO de Review_Game/engine/hand_tracker.py:_infer_actions(), que
+    # deduzia fold/call/raise dos deltas de stack lidos por OCR a cada frame.
+    # Aqui NÃO há OCR de stack por frame, então usamos a heurística pedida:
+    # action=True quando há mudança visual no ROI de ações (fichas se movendo).
+    # Acumulamos, por street, quantos frames tiveram movimento — sinal cru que
+    # o próximo passo (treino de um action detector) vai classificar em
+    # fold/call/raise/check.
+
+    _PHASE_TO_STREET = {
+        Phase.PREFLOP: "preflop",
+        Phase.FLOP:    "flop",
+        Phase.TURN:    "turn",
+        Phase.RIVER:   "river",
+    }
+
+    def _current_street(self) -> Optional[str]:
+        return self._PHASE_TO_STREET.get(self._phase)
+
+    def _collect_actions(self, mesa: np.ndarray) -> None:
+        """Conta frames com movimento de fichas no ACTION_ROI da street atual."""
+        street = self._current_street()
+        if street is None:
+            self._action_ref_roi = None
+            return
+        roi = _action_roi(mesa)
+        if roi.size == 0:
+            return
+        if self._action_ref_roi is None or roi.shape != self._action_ref_roi.shape:
+            self._action_ref_roi = roi.copy()
+            return
+        diff    = cv2.absdiff(roi, self._action_ref_roi)
+        changed = float((diff > 25).mean())
+        if changed > _ACTION_CHANGE_THRESHOLD:
+            self._action_counts[street] += 1
+        self._action_ref_roi = roi.copy()   # referência rolante (frame anterior)
+
+    def _infer_actions(self) -> dict[str, int]:
+        """Retorna {street → nº de frames com ação} na ordem das streets jogadas."""
+        order = ["preflop", "flop", "turn", "river"]
+        return {s: self._action_counts[s] for s in order if self._action_counts.get(s)}
+
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _board_street_changed(self, mesa: np.ndarray) -> bool:
@@ -280,6 +347,9 @@ class TableTracker:
     def _update_street_ref(self, mesa: np.ndarray) -> None:
         """Atualiza a referência do board ROI para a street atual."""
         self._street_ref_roi = _board_roi(mesa).copy()
+        # Zera a referência de ações: a animação de virada de carta não deve
+        # ser contada como movimento de fichas da nova street.
+        self._action_ref_roi = None
 
     def _dealer_moved(self, new_pos: Optional[tuple]) -> bool:
         if new_pos is None or self._dealer_pos is None:
@@ -301,6 +371,8 @@ class TableTracker:
         self._street_ref_roi = None
         self._hero_votes     = Counter()
         self._board_obs      = []
+        self._action_counts  = Counter()
+        self._action_ref_roi = None
         self._players        = self._read_plyrs(mesa, self._ocr)
         self._hero_nick      = self._read_hero(mesa, self._ocr)
         pot = self._read_pot(mesa, self._finder, self._ocr)
@@ -324,6 +396,7 @@ class TableTracker:
             pot_by_street = dict(self._pot_street),
             frame_start   = self._frame_start,
             frame_end     = frame_num,
+            actions_by_street = self._infer_actions(),
         )
 
     def _finish_and_restart(self, mesa, frame_num, table_info, d_pos) -> Hand:
