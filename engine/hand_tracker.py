@@ -32,6 +32,7 @@ from typing import Optional
 from capture.table_regions import (
     TableRegion, HERO_CARDS_ROI, ACTION_RING_OUTER, ACTION_RING_HOLE,
 )
+from engine.pot_resolver import resolve_total_pot
 from vision.card_reader import (
     read_board_detailed, read_hero_cards, find_board_scale,
 )
@@ -168,7 +169,9 @@ class TableTracker:
         self._blinds       = {}
         self._pot_street   = {}
         self._pot_reads: dict[str, dict] = {}
+        self._pot_trace: list[tuple[int, float]] = []
         self._pot_seq      = 0
+        self._last_frame   = 0
         self._hero_nick    = "Hero"
         self._hero_votes: Counter = Counter()
         self._board_obs: list[tuple[int, str]] = []
@@ -198,6 +201,7 @@ class TableTracker:
         Processa um frame de uma mesa.
         Retorna Hand quando uma mão é completada, senão None.
         """
+        self._last_frame = frame_num
         d_pos        = dealer_center(mesa, self._finder)
         hero_visible = has_hero_cards(mesa)
         board        = self._board_now(mesa)
@@ -407,6 +411,7 @@ class TableTracker:
         rec = self._pot_reads.setdefault(street, {})
         count = rec.get(val, (0, 0, txt))[0]
         rec[val] = (count + 1, self._pot_seq, txt)
+        self._pot_trace.append((self._last_frame, val))
 
     def _voted_pots(self) -> dict:
         """
@@ -426,6 +431,28 @@ class TableTracker:
             _, (_, _, txt) = max(rec.items(),
                                  key=lambda kv: (kv[1][0], kv[1][1]))
             pots[street] = txt
+        return pots
+
+    # 15s a 30fps: tempo máximo entre a última subida do display e o fim da
+    # mão para tratá-la como aposta devolvida (ver engine/pot_resolver.py).
+    _POT_DWELL_FRAMES = 450
+
+    _STREET_ORDER = ("posting", "preflop", "flop", "turn", "river")
+
+    def _resolved_pots(self, end_frame: int) -> dict:
+        """
+        Voto por street + correção do TOTAL pela última street: o display
+        inclui aposta em andamento e não desconta aposta não paga devolvida
+        — o resolver detecta o padrão e desconta (display 171 → real 114).
+        """
+        pots = self._voted_pots()
+        total = resolve_total_pot(self._pot_trace, hand_end=end_frame,
+                                  dwell_threshold=self._POT_DWELL_FRAMES)
+        if total is not None:
+            last = max((s for s in pots), key=self._STREET_ORDER.index,
+                       default=None)
+            if last is not None:
+                pots[last] = f"{total:g} BB"
         return pots
 
     @classmethod
@@ -475,6 +502,7 @@ class TableTracker:
         self._hero_visible   = False
         self._pot_street     = {"posting": None}
         self._pot_reads      = {}
+        self._pot_trace      = []
         self._table_info     = table_info
         self._blinds         = blinds
         self._street_ref_roi = None
@@ -500,7 +528,7 @@ class TableTracker:
             hero_nick     = self._find_hero_nick(),
             hero_cards    = self._voted_hero_cards(),
             board         = self._voted_board(),
-            pot_by_street = self._voted_pots(),
+            pot_by_street = self._resolved_pots(frame_num),
             frame_start   = self._frame_start,
             frame_end     = frame_num,
             actions_by_street = self._infer_actions(),
